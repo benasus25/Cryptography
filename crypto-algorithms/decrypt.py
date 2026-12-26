@@ -6,6 +6,7 @@ from otp import OTP
 from transposition import TranspositionCipher
 from substitution import SubstitutionCipher
 
+import ast
 import os
 list_dir = os.listdir("../website/data/")
 
@@ -90,7 +91,7 @@ for file in list_dir:
     if algo == 'transposition':
         
         transposition = TranspositionCipher()
-        decrypted_message = transposition.decrypt(eval(key), encrypted_message)
+        decrypted_message = transposition.decrypt(ast.literal_eval(key), encrypted_message)
         print("Decrypted Message: {}".format(decrypted_message))
         os.remove("../website/data/"+file)
 
