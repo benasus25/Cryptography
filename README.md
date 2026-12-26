@@ -30,15 +30,16 @@ cp .env.example .env
 python -c "import secrets; print(secrets.token_urlsafe(50))"
 ```
 
-Paste the printed value into `.env` as `DJANGO_SECRET_KEY`, then start the site:
+Paste the printed value into `.env` as `DJANGO_SECRET_KEY`, then set up the database and start the site:
 
 ```bash
+python manage.py migrate
 python manage.py runserver
 ```
 
-Then open <http://localhost:8000>. Start the server from `website/myproject`, because it saves its output to `../data`.
+Then open <http://localhost:8000>. Start the server from `website/myproject`, because in debug mode it saves its output to `../data`.
 
-You only need `python manage.py migrate` if you want to use the Django admin at `/admin/`.
+The site needs the database for visitor sessions, so run `migrate` before the first start.
 
 ## Configuration
 
@@ -59,11 +60,13 @@ To send email, also set `email_from` in `crypto/views.py` to your own address.
 2. The next page shows the encrypted text. Enter an address there to email it.
 3. To read a message, go back to the home page, choose the decrypt button, paste the text and pick the same cipher.
 
-The site keeps only the last key, in memory. Decrypt a transposition, Vigenère, substitution or OTP message before you encrypt another one or restart the server.
+Each visitor's messages and keys are kept in their own session, so visitors don't see each other's.
+
+Substitution and OTP use a random key that stays with the visitor who encrypted the message. Decrypt those in the same browser, before you encrypt another message with the same cipher. A person you email can decrypt the other five ciphers on their own computer, but not these two.
 
 ## Decrypting from the command line
 
-Each time you encrypt, the site saves the text to `website/data/<cipher>.txt`, and the key to `website/data/key.txt` when the cipher has one. This script decrypts what it finds there:
+In debug mode, each time you encrypt, the site also saves the text to `website/data/<cipher>.txt`, and the key to `website/data/key.txt` when the cipher has one. All visitors share these files, so the site doesn't write them when debug mode is off. This script decrypts what it finds there:
 
 ```bash
 cd crypto-algorithms
@@ -83,9 +86,10 @@ website/myproject/            The Django project
 website/data/                 Saved messages and the latest key
 ```
 
-## Known issues
+## Tests
 
-- The site stores the current message and key in variables that all visitors share, so one person can see another's message. Use it locally, by yourself.
-- When you decrypt a transposition message, the site always returns the last message it encrypted and ignores the text you paste.
-- Opening `/encrypted/` or `/decrypted/` before you have encrypted or decrypted something gives a server error.
-- There are no automated tests.
+From `website/myproject`:
+
+```bash
+python manage.py test
+```
