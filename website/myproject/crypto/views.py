@@ -6,18 +6,40 @@ from algorithms.vignere import VignereCipher
 from algorithms.multiplicative import MultiplicativeCipher
 from algorithms.otp import OTP
 from algorithms.substitution import SubstitutionCipher
+from django.conf import settings
 from django.core.mail import send_mail
 
 
-# Create your views here.
+# Vigenere uses the same key for everyone.
+VIGNERE_KEY = 'lambo'
+
+# Each visitor's messages and key live in their own session. Never keep them in
+# module variables or shared files, because every visitor would share those.
+
+
+def save_for_command_line(algo, encrypted_message, key):
+	# crypto-algorithms/decrypt.py reads these files. All visitors share them, so
+	# they are only written in debug mode, when you run the site for yourself.
+	with open("../data/"+algo+".txt", "w") as file1:
+		file1.write(encrypted_message)
+	if key is not None:
+		with open("../data/key.txt", "w") as file2:
+			file2.write(str(key))
+
+
 def home(request):
 	return render(request, 'home.html')
 
 def encrypted(request):
+	if 'encrypted_message' not in request.session:
+		return redirect('encrypt')
+
+	encrypted_message = request.session['encrypted_message']
+	algo = request.session['algo']
 	context = {}
 	context['encrypted_message'] = encrypted_message
 	context['algo'] = algo
-	context['message']= message
+	context['message']= request.session['message']
 	if request.method == 'POST':
 		subject = 'text alert'
 		email_from = 'sparshsinha.spavis@gmail.com'
@@ -28,15 +50,10 @@ def encrypted(request):
 
 def encrypt(request):
 	if request.method == 'POST':
-		
-		global message
 		message = request.POST['message']
-
-		global algo
-		global encrypted_message
-		global cache
-		cache = {}
 		algo = request.POST['algo']
+		encrypted_message = ''
+		key = None
 		
 		if algo == 'reverse':
 			reverse_algo = ReverseCipher(message)
@@ -50,18 +67,18 @@ def encrypt(request):
 
 		elif algo == 'transposition':
 			transposition_cipher = TranspositionCipher(message)
-			encrypted_message, d = transposition_cipher.encrypt()
-			cache['dict'] = d
+			encrypted_message, key = transposition_cipher.encrypt()
 		
 		elif algo == 'vignere':
-			cache['key'] = 'lambo'
-			vignere = VignereCipher(message, cache['key'])
+			key = VIGNERE_KEY
+			vignere = VignereCipher(message, key)
 			encrypted_message = vignere.encrypt()
 		
 		elif algo == 'substitution':
 			sub = SubstitutionCipher(message)
 			encrypted_message = sub.encrypt()
-			cache['key'] = sub.key
+			key = sub.key
+			request.session['substitution_key'] = key
 
 		elif algo == 'multiplicative':
 			multi = MultiplicativeCipher(message)
@@ -70,21 +87,18 @@ def encrypt(request):
 		elif algo == 'otp':
 			otp = OTP(message)
 			encrypted_message = otp.encrypt()
-			cache['key'] = otp.key
-		
-		####file handling####
-		file1 = open("../data/"+algo+".txt", "w")
-		file1.write(encrypted_message)
-		file1.close()
+			key = otp.key
+			request.session['otp_key'] = key
 
-		if 'key' in cache:
-			file2 = open("../data/key.txt", "w")
-			file2.write(str(cache['key']))
-			file2.close()
-		if 'dict' in cache:
-			file2 = open("../data/key.txt", "w")
-			file2.write(str(cache['dict']))
-			file2.close()
+		else:
+			return redirect('encrypt')
+
+		request.session['message'] = message
+		request.session['algo'] = algo
+		request.session['encrypted_message'] = encrypted_message
+
+		if settings.DEBUG:
+			save_for_command_line(algo, encrypted_message, key)
 
 		return redirect('encrypted')
 	
@@ -95,7 +109,6 @@ def decrypt(request):
 		message_X = request.POST['message']
 		algo = request.POST['algo']
 		
-		global decrypted_message
 		if algo == 'reverse':
 			reverse_decrypt = ReverseCipherDecrypt(message_X)
 			decrypted_message = reverse_decrypt.decrypt()
@@ -105,30 +118,43 @@ def decrypt(request):
 			decrypted_message = caesar_decrypt.decrypt(5)
 		
 		elif algo == 'transposition':
-			d = cache['dict']
-			transposition_cipher = TranspositionCipher(message_X)
-			decrypted_message = transposition_cipher.decrypt(d, encrypted_message)
+			transposition_cipher = TranspositionCipher('')
+			d = transposition_cipher.columns(message_X)
+			decrypted_message = transposition_cipher.decrypt(d, message_X)
 
 		elif algo == 'vignere':
-			vignere = VignereCipher(' ', cache['key'])
+			vignere = VignereCipher(' ', VIGNERE_KEY)
 			decrypted_message = vignere.decrypt(message_X)
-
-		elif algo == 'substitution':
-			sub = SubstitutionCipher(' ', cache['key'])
-			decrypted_message = sub.decrypt(message_X)
 
 		elif algo == 'multiplicative':
 			multi = MultiplicativeCipher(' ')
 			decrypted_message = multi.decrypt(message_X)
 
-		elif algo == 'otp':
-			otp = OTP(' ')
-			decrypted_message = otp.decrypt(message_X, cache['key'])
+		elif algo in ('substitution', 'otp'):
+			# These keys are random, so only the visitor who encrypted has them.
+			key = request.session.get(algo + '_key')
+			if key is None or (algo == 'otp' and len(message_X) > len(key)):
+				context = {'error': 'This browser has no key for that message. Decrypt it in the browser that encrypted it, before you encrypt another one with the same cipher.'}
+				return render(request, 'decrypt.html', context)
 
+			if algo == 'substitution':
+				sub = SubstitutionCipher(' ', key)
+				decrypted_message = sub.decrypt(message_X)
+			else:
+				otp = OTP(' ')
+				decrypted_message = otp.decrypt(message_X, key)
+
+		else:
+			return redirect('decrypt')
+
+		request.session['decrypted_message'] = decrypted_message
 		return redirect('decrypted')
 	return render(request, 'decrypt.html')
 
 def decrypted(request):
+	if 'decrypted_message' not in request.session:
+		return redirect('decrypt')
+
 	context = {}
-	context['decrypted_message'] = decrypted_message
+	context['decrypted_message'] = request.session['decrypted_message']
 	return render(request, 'decrypted.html', context)

@@ -34,6 +34,13 @@ class TranspositionCipher(Encryption):
 	def __init__(self, message):
 		Encryption.__init__(self, message)
 
+	def columns(self, encrypted_message):
+		# Rebuild the columns from the encrypted text alone
+		keys = sorted(self._key)
+		rows = -(-len(encrypted_message) // len(keys))
+		text = encrypted_message.ljust(rows * len(keys))
+		return {key: list(text[i * rows:(i + 1) * rows]) for i, key in enumerate(keys)}
+
 	def decrypt(self, d, encrypted_message):
 		length = 0
 		l = 0
